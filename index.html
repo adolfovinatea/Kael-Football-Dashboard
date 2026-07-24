@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kael's Football Dashboard</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#141b28; --panel2:#1b2536; --line:#243247;
+    --txt:#e8eef7; --muted:#8b9bb4; --accent:#00d4a6; --live:#ff3b5c;
+    --win:#00d4a6; --loss:#ff5c7a; --draw:#f4c150;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    color:var(--txt); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    background:
+      /* darkening overlay so panels & text stay legible over the grass */
+      linear-gradient(rgba(6,26,12,.55), rgba(4,18,9,.72)),
+      /* subtle turf texture */
+      radial-gradient(circle at 18% 22%, rgba(255,255,255,.06), transparent 45%),
+      radial-gradient(circle at 82% 78%, rgba(0,0,0,.18), transparent 40%),
+      /* mown pitch stripes */
+      repeating-linear-gradient(90deg, #2f8a38 0 72px, #24732e 72px 144px),
+      #276a2c;
+    background-attachment:fixed;
+  }
+  header{
+    position:sticky; top:0; z-index:20; backdrop-filter:blur(10px);
+    background:rgba(11,15,23,.82); border-bottom:1px solid var(--line);
+    padding:14px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  }
+  header h1{font-size:18px; margin:0; letter-spacing:.3px; font-weight:700}
+  header h1 span{color:var(--accent)}
+  .status{font-size:12px; color:var(--muted); margin-left:auto; display:flex; align-items:center; gap:10px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+  button.refresh{
+    background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    padding:7px 14px; border-radius:9px; cursor:pointer; font-size:13px; font-weight:600;
+  }
+  button.refresh:hover{border-color:var(--accent); color:var(--accent)}
+  button.refresh:disabled{opacity:.5; cursor:default}
+  main{max-width:1180px; margin:0 auto; padding:22px 18px 60px}
+  .section-title{font-size:13px; text-transform:uppercase; letter-spacing:1.4px; color:#eafaef; margin:26px 4px 12px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  .section-title:first-child{margin-top:6px}
+
+  /* Top scores strip */
+  .scores{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px}
+  .scard{
+    background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line);
+    border-radius:14px; padding:14px; position:relative; overflow:hidden;
+  }
+  .scard .comp{font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; margin-bottom:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .row{display:flex; align-items:center; gap:9px; margin:7px 0}
+  .row img{width:24px;height:24px;object-fit:contain;flex:0 0 24px}
+  .row .nm{font-size:13.5px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .row .sc{font-size:17px; font-weight:800; min-width:20px; text-align:right; font-variant-numeric:tabular-nums}
+  .row.dim .nm,.row.dim .sc{color:var(--muted)}
+  .badge{
+    position:absolute; top:12px; right:12px; font-size:10px; font-weight:800; letter-spacing:.5px;
+    padding:3px 8px; border-radius:20px; text-transform:uppercase;
+  }
+  .b-live{background:var(--live); color:#fff; animation:pulse 1.6s infinite}
+  .b-ft{background:#22304a; color:var(--muted)}
+  .b-next{background:#1d3a34; color:var(--accent)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+  .scard .when{font-size:11px;color:var(--muted);margin-top:8px}
+
+  /* Team panels */
+  .teams{display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px}
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:16px; overflow:hidden}
+  .phead{display:flex; align-items:center; gap:12px; padding:15px 16px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,var(--panel2),transparent)}
+  .phead img{width:38px;height:38px;object-fit:contain}
+  .phead .t{flex:1}
+  .phead .t b{font-size:16px; display:block}
+  .phead .t small{color:var(--muted); font-size:11.5px}
+  .form{display:flex; gap:4px}
+  .form span{width:16px;height:16px;border-radius:4px;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;color:#0b0f17}
+  .scorer{display:flex;align-items:center;gap:11px;background:linear-gradient(90deg,rgba(0,212,166,.14),rgba(0,212,166,.02));border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-top:12px}
+  .scorer .headshot{width:38px;height:38px;border-radius:50%;object-fit:cover;object-position:top;background:var(--panel2);flex:0 0 38px;border:1px solid var(--line)}
+  .scorer .sc-name{font-size:14px;font-weight:800;line-height:1.15}
+  .scorer .sc-lbl{font-size:9.5px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:700}
+  .scorer .goals{margin-left:auto;font-weight:800;font-size:15px;color:var(--accent);white-space:nowrap}
+  .scorer .goals small{color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+  .f-W{background:var(--win)} .f-D{background:var(--draw)} .f-L{background:var(--loss)}
+  .pbody{padding:6px 16px 16px}
+  .lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:14px 0 6px;font-weight:700}
+  .match{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(36,50,71,.5);font-size:13px}
+  .match:last-child{border-bottom:none}
+  .match .op{flex:1;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}
+  .match .op img{width:18px;height:18px;object-fit:contain;flex:0 0 18px}
+  .match .op .txt{overflow:hidden;text-overflow:ellipsis}
+  .match .res{font-weight:800;font-variant-numeric:tabular-nums;font-size:13px}
+  .match .date{color:var(--muted);font-size:11.5px;white-space:nowrap}
+  .pill{font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;margin-right:2px}
+  .p-W{background:rgba(0,212,166,.16);color:var(--win)}
+  .p-L{background:rgba(255,92,122,.16);color:var(--loss)}
+  .p-D{background:rgba(244,193,80,.16);color:var(--draw)}
+  .live-min{color:var(--live);font-weight:800;font-size:11px}
+
+  /* standings */
+  .standrow{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:10px;padding:10px 12px;margin-top:4px;font-size:13px}
+  .standrow .rk{font-weight:800;color:var(--accent);min-width:24px}
+  .standrow .sp{flex:1;color:var(--muted);font-size:12px}
+  .standrow .pts{font-weight:800}
+  details.table{margin-top:8px}
+  details.table summary{cursor:pointer;color:var(--muted);font-size:11.5px;padding:4px 0;list-style:none}
+  details.table summary::-webkit-details-marker{display:none}
+  details.table summary:hover{color:var(--accent)}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}
+  th,td{padding:5px 6px;text-align:center}
+  th{color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;border-bottom:1px solid var(--line)}
+  td:nth-child(2),th:nth-child(2){text-align:left}
+  tr.me td{background:rgba(0,212,166,.1);font-weight:700}
+  td .mini{width:15px;height:15px;object-fit:contain;vertical-align:middle;margin-right:5px}
+
+  .err{color:var(--loss);font-size:12px;padding:8px 0}
+  .skel{color:var(--muted);font-size:13px;padding:20px 4px}
+  a.link{color:var(--accent);text-decoration:none;font-size:11.5px}
+  footer{text-align:center;color:var(--muted);font-size:11px;padding:30px 20px;line-height:1.7}
+  @media(max-width:520px){header h1{font-size:15px}.status{font-size:11px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚽ Kael's <span>Football</span> Dashboard</h1>
+  <div class="status">
+    <span class="dot"></span>
+    <span id="updated">Loading…</span>
+    <button class="refresh" id="refreshBtn" onclick="loadAll(true)">↻ Refresh</button>
+  </div>
+</header>
+<main>
+  <div class="section-title">Live &amp; Latest Scores</div>
+  <div class="scores" id="scores"><div class="skel">Fetching live scores…</div></div>
+
+  <div class="section-title">Teams · Results · Fixtures · Standings</div>
+  <div class="teams" id="teams"></div>
+</main>
+<footer>
+  Data from ESPN's public API · auto-refreshes every 60s · all times shown in your local timezone.<br/>
+  Standings reflect each team's domestic league for the current/most-recent season.
+</footer>
+
+<script>
+const TEAMS = [
+  {id:"364",   league:"eng.1", name:"Liverpool",     comp:"Premier League", country:"England"},
+  {id:"2680",  league:"per.1", name:"Alianza Lima",  comp:"Liga 1",         country:"Peru"},
+  {id:"103",   league:"ita.1", name:"AC Milan",      comp:"Serie A",        country:"Italy"},
+  {id:"86",    league:"esp.1", name:"Real Madrid",   comp:"LaLiga",         country:"Spain"},
+  {id:"132",   league:"ger.1", name:"Bayern Munich", comp:"Bundesliga",     country:"Germany"},
+  {id:"20232", league:"usa.1", name:"Inter Miami",   comp:"MLS",            country:"USA"},
+];
+const SITE="https://site.api.espn.com/apis/site/v2/sports/soccer";
+const STAND="https://site.api.espn.com/apis/v2/sports/soccer";
+const CORE="https://sports.core.api.espn.com/v2/sports/soccer";
+const logo=id=>`https://a.espncdn.com/i/teamlogos/soccer/500/${id}.png`;
+
+const standingsCache={};
+const scorerCache={};
+async function getJSON(url){const r=await fetch(url,{cache:"no-store"});if(!r.ok)throw new Error(r.status);return r.json();}
+
+// ESPN season year: European leagues run Aug–May (labelled by starting year); MLS & Peru are calendar-year
+function seasonYear(league){
+  const now=new Date(), y=now.getFullYear(), m=now.getMonth();
+  const european=["eng.1","ita.1","esp.1","ger.1"].includes(league);
+  return (european && m<=5) ? y-1 : y;
+}
+async function fetchTopScorer(t){
+  try{
+    const yr=seasonYear(t.league);
+    const L=await getJSON(`${CORE}/leagues/${t.league}/seasons/${yr}/types/1/teams/${t.id}/leaders?lang=en`);
+    const cats=L.categories||[];
+    const cat=cats.find(c=>c.name==="goals")||cats.find(c=>c.name==="goalsLeaders");
+    const ld=cat&&cat.leaders&&cat.leaders[0];
+    const ref=ld&&ld.athlete&&ld.athlete.$ref;
+    if(!ref)return null;
+    const a=await getJSON(ref.replace(/^http:/,"https:"));
+    return {name:a.displayName||a.shortName||"—", goals:(ld.displayValue??ld.value??"0"), headshot:a.headshot&&a.headshot.href, jersey:a.jersey};
+  }catch(e){return null;}
+}
+async function getTopScorer(t,force){
+  if(!force && scorerCache[t.id]!==undefined) return scorerCache[t.id];
+  const s=await fetchTopScorer(t);
+  scorerCache[t.id]=s;
+  return s;
+}
+
+function scoreOf(c){
+  const s=c.score;
+  if(s==null)return null;
+  if(typeof s==="object")return s.displayValue??s.value??null;
+  return String(s);
+}
+function classify(ev){
+  const st=ev.competitions?.[0]?.status?.type||{};
+  return st.state||"pre"; // pre | in | post
+}
+function fmtDate(iso){
+  const d=new Date(iso);
+  return d.toLocaleDateString(undefined,{month:"short",day:"numeric"})+
+    ", "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+}
+function fmtDay(iso){
+  return new Date(iso).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+}
+
+// Extract our team's competitor + opponent from an event
+function sides(ev,myId){
+  const comp=ev.competitions?.[0]||{};
+  const cs=comp.competitors||[];
+  const me=cs.find(c=>c.team?.id===myId)||cs[0];
+  const opp=cs.find(c=>c!==me)||cs[1]||{};
+  return {comp,me,opp};
+}
+
+async function fetchTeam(t){
+  const sched=await getJSON(`${SITE}/${t.league}/teams/${t.id}/schedule`);
+  const events=(sched.events||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const live=events.filter(e=>classify(e)==="in");
+  const past=events.filter(e=>classify(e)==="post");
+  const future=events.filter(e=>classify(e)==="pre");
+  return {t, events, live, past, future, form:sched.team?.form||""};
+}
+
+async function fetchStandings(league){
+  if(standingsCache[league])return standingsCache[league];
+  try{
+    const d=await getJSON(`${STAND}/${league}/standings`);
+    let entries=[];
+    if(d.standings?.entries)entries=d.standings.entries;
+    else if(d.children)for(const c of d.children)if(c.standings?.entries)entries=entries.concat(c.standings.entries);
+    standingsCache[league]=entries;
+    return entries;
+  }catch(e){standingsCache[league]=[];return [];}
+}
+function stat(entry,name){const s=(entry.stats||[]).find(x=>x.name===name);return s?(s.displayValue??s.value):"";}
+
+// ---------- rendering ----------
+function scoreCard(data){
+  const {t}=data;
+  let ev, badge, badgeClass;
+  if(data.live.length){ev=data.live[data.live.length-1]; badgeClass="b-live";}
+  else if(data.past.length){ev=data.past[data.past.length-1]; badgeClass="b-ft"; badge="FT";}
+  else if(data.future.length){ev=data.future[0]; badgeClass="b-next"; badge="NEXT";}
+  else return `<div class="scard"><div class="comp">${t.name}</div><div class="when">No matches found</div></div>`;
+
+  const {comp,me,opp}=sides(ev,t.id);
+  const st=comp.status?.type||{};
+  const state=st.state;
+  const homeAway=me.homeAway;
+  // order home then away
+  const isHome=homeAway==="home";
+  const a=isHome?me:opp, b=isHome?opp:me;
+  const sa=scoreOf(a), sb=scoreOf(b);
+  const compName=(ev.competitions?.[0]?.leagueName)||ev.leagueName||t.comp;
+
+  if(state==="live"||state==="in"){
+    badge=`<span class="live-min">${comp.status?.displayClock||"LIVE"}</span>`;
+  }
+  const badgeHtml = state==="in"
+    ? `<span class="badge b-live">LIVE</span>`
+    : `<span class="badge ${badgeClass}">${badge}</span>`;
+
+  const line=(x,sc,dim)=>`<div class="row ${dim?'dim':''}">
+      <img src="${logo(x.team?.id)}" alt="" onerror="this.style.visibility='hidden'"/>
+      <span class="nm">${x.team?.shortDisplayName||x.team?.displayName||"?"}</span>
+      <span class="sc">${sc??""}</span></div>`;
+
+  if(state==="pre"){
+    return `<div class="scard">${badgeHtml}
+      <div class="comp">${compName}</div>
+      ${line(a,"",false)}${line(b,"",false)}
+      <div class="when">${fmtDate(ev.date)}</div></div>`;
+  }
+  const aWin=a.winner, bWin=b.winner;
+  return `<div class="scard">${badgeHtml}
+    <div class="comp">${compName}</div>
+    ${line(a,sa,bWin)}${line(b,sb,aWin)}
+    <div class="when">${state==="in"?badge:fmtDate(ev.date)}</div></div>`;
+}
+
+function resultPill(ev,myId){
+  const {me,opp}=sides(ev,myId);
+  const ms=parseInt(scoreOf(me)),os=parseInt(scoreOf(opp));
+  if(isNaN(ms)||isNaN(os))return "";
+  if(me.winner)return `<span class="pill p-W">W</span>`;
+  if(opp.winner)return `<span class="pill p-L">L</span>`;
+  return `<span class="pill p-D">D</span>`;
+}
+function matchRow(ev,myId,kind){
+  const {comp,me,opp}=sides(ev,myId);
+  const oppName=opp.team?.shortDisplayName||opp.team?.displayName||"TBD";
+  const oppLogo=logo(opp.team?.id);
+  const venue=me.homeAway==="home"?"H":"A";
+  if(kind==="future"){
+    return `<div class="match">
+      <div class="op"><img src="${oppLogo}" onerror="this.style.visibility='hidden'"><span class="txt">${oppName} <small style="color:var(--muted)">(${venue})</small></span></div>
+      <div class="date">${fmtDay(ev.date)} · ${new Date(ev.date).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</div>
+    </div>`;
+  }
+  const live=classify(ev)==="in";
+  const ms=scoreOf(me), os=scoreOf(opp);
+  const res=me.homeAway==="home"?`${ms}–${os}`:`${os}–${ms}`;
+  const right=live
+    ? `<span class="live-min">${comp.status?.displayClock||"LIVE"}</span>`
+    : resultPill(ev,myId);
+  return `<div class="match">
+    <div class="op">${right}<img src="${oppLogo}" onerror="this.style.visibility='hidden'"><span class="txt">${oppName} <small style="color:var(--muted)">(${venue})</small></span></div>
+    <div class="res">${res}</div>
+  </div>`;
+}
+
+function formHtml(form){
+  if(!form)return "";
+  return `<div class="form">`+form.split("").slice(-5).map(c=>`<span class="f-${c}">${c}</span>`).join("")+`</div>`;
+}
+
+async function teamPanel(data, force){
+  const {t}=data;
+  const recent=data.past.slice(-4).reverse();
+  const upcoming=[...data.live, ...data.future].slice(0,4);
+  const [entries, scorer]=await Promise.all([fetchStandings(t.league), getTopScorer(t, force)]);
+  const meRow=entries.find(e=>e.team?.id===t.id);
+
+  let scorerHtml="";
+  if(scorer && scorer.name){
+    const hs=scorer.headshot||`https://a.espncdn.com/combiner/i?img=/i/headshots/nophoto.png&w=80&h=80`;
+    scorerHtml=`<div class="scorer">
+      <img class="headshot" src="${hs}" onerror="this.style.visibility='hidden'"/>
+      <div><div class="sc-lbl">Top Scorer</div><div class="sc-name">${scorer.name}</div></div>
+      <div class="goals">${scorer.goals} <small>goals</small></div>
+    </div>`;
+  }
+
+  let standHtml="";
+  if(meRow){
+    const rk=stat(meRow,"rank"), gp=stat(meRow,"gamesPlayed"),
+      w=stat(meRow,"wins"), d=stat(meRow,"ties"), l=stat(meRow,"losses"),
+      gd=stat(meRow,"pointDifferential"), pts=stat(meRow,"points");
+    standHtml=`<div class="standrow">
+      <span class="rk">#${rk}</span>
+      <span class="sp">${gp} GP · ${w}-${d}-${l} · GD ${gd}</span>
+      <span class="pts">${pts} pts</span>
+    </div>
+    <details class="table"><summary>View full ${t.comp} table ▾</summary>
+      <table><thead><tr><th>#</th><th>Team</th><th>GP</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>
+      ${entries.map(e=>`<tr class="${e.team?.id===t.id?'me':''}">
+        <td>${stat(e,"rank")}</td>
+        <td><img class="mini" src="${logo(e.team?.id)}" onerror="this.style.display='none'">${e.team?.shortDisplayName||e.team?.displayName}</td>
+        <td>${stat(e,"gamesPlayed")}</td><td>${stat(e,"wins")}</td><td>${stat(e,"ties")}</td><td>${stat(e,"losses")}</td>
+        <td>${stat(e,"pointDifferential")}</td><td><b>${stat(e,"points")}</b></td></tr>`).join("")}
+      </tbody></table>
+    </details>`;
+  }else{
+    standHtml=`<div class="standrow"><span class="sp">Standings unavailable for this competition</span></div>`;
+  }
+
+  return `<div class="panel">
+    <div class="phead">
+      <img src="${logo(t.id)}" onerror="this.style.visibility='hidden'"/>
+      <div class="t"><b>${t.name}</b><small>${t.comp} · ${t.country}</small></div>
+      ${formHtml(data.form)}
+    </div>
+    <div class="pbody">
+      ${scorerHtml}
+      <div class="lbl">Recent Results</div>
+      ${recent.length?recent.map(e=>matchRow(e,t.id,"past")).join(""):'<div class="skel" style="padding:6px 0">No recent matches</div>'}
+      <div class="lbl">Upcoming</div>
+      ${upcoming.length?upcoming.map(e=>matchRow(e,t.id,classify(e)==="in"?"past":"future")).join(""):'<div class="skel" style="padding:6px 0">No scheduled matches</div>'}
+      <div class="lbl">${t.comp} Standing</div>
+      ${standHtml}
+    </div>
+  </div>`;
+}
+
+// ---------- orchestration ----------
+let loading=false;
+async function loadAll(manual){
+  if(loading)return; loading=true;
+  const btn=document.getElementById("refreshBtn");
+  btn.disabled=true;
+  document.getElementById("updated").textContent="Updating…";
+  Object.keys(standingsCache).forEach(k=>delete standingsCache[k]);
+
+  const results=await Promise.allSettled(TEAMS.map(fetchTeam));
+  const ok=[];
+  results.forEach((r,i)=>{ if(r.status==="fulfilled")ok.push(r.value);
+    else ok.push({t:TEAMS[i],events:[],live:[],past:[],future:[],form:"",error:true}); });
+
+  // top scores strip
+  document.getElementById("scores").innerHTML =
+    ok.map(d=>d.error?`<div class="scard"><div class="comp">${d.t.name}</div><div class="err">Couldn't load</div></div>`:scoreCard(d)).join("");
+
+  // team panels (await standings)
+  const panels=await Promise.all(ok.map(d=>d.error
+    ? Promise.resolve(`<div class="panel"><div class="phead"><img src="${logo(d.t.id)}"><div class="t"><b>${d.t.name}</b><small>${d.t.comp}</small></div></div><div class="pbody"><div class="err">Couldn't load data. It'll retry on next refresh.</div></div></div>`)
+    : teamPanel(d, manual)));
+  document.getElementById("teams").innerHTML=panels.join("");
+
+  const now=new Date();
+  document.getElementById("updated").textContent="Updated "+now.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
+  btn.disabled=false; loading=false;
+}
+
+loadAll();
+setInterval(()=>loadAll(false),60000);
+</script>
+</body>
+</html>
